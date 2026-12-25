@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from "vitest";
 import exam from "../src/data/exam.json";
-import { addSwitch, pickLang, translate, TURKISH, type Lang, type Table } from "../src/i18n.ts";
+import { addSwitch, GERMAN, localizeNode, pickLang, speak, translate, TURKISH, type Lang, type Table } from "../src/i18n.ts";
 
 describe("pickLang", () => {
   it("lets the address win over the stored choice and the browser", () => {
@@ -165,5 +165,100 @@ describe("addSwitch", () => {
 
     for (const a of appended) a.listeners.click!();
     expect(stored).toEqual(expected.map(item => ["tunnel-taught-lang", item.lang]));
+  });
+});
+
+describe("speak and localizeNode", () => {
+  class FakeNode {
+    nodeType: number;
+    nodeValue: string | null;
+    parentElement: FakeElement | null;
+    childNodes: FakeNode[] = [];
+    constructor(nodeType: number, nodeValue: string | null, parentElement: FakeElement | null = null) {
+      this.nodeType = nodeType;
+      this.nodeValue = nodeValue;
+      this.parentElement = parentElement;
+    }
+  }
+
+  class FakeElement extends FakeNode {
+    tagName: string;
+    attrs = new Map<string, string>();
+    constructor(tagName: string, attrs: Record<string, string> = {}, children: FakeNode[] = []) {
+      super(1, null);
+      this.tagName = tagName;
+      for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
+      this.childNodes = children;
+      for (const child of children) child.parentElement = this;
+    }
+    getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string): void { this.attrs.set(name, value); }
+    closest(): FakeElement | null {
+      return this.attrs.get("translate") === "no" ? this : this.parentElement?.closest() ?? null;
+    }
+  }
+
+  const text = (value: string) => new FakeNode(3, value);
+
+  const stubDom = (initialLang = "en") => {
+    const documentElement = { lang: initialLang };
+    const doc = { documentElement, title: "" };
+    vi.stubGlobal("Node", { TEXT_NODE: 3 });
+    vi.stubGlobal("Element", FakeElement);
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("MutationObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    return doc;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps documentElement.lang as 'en' for Turkish and leaves untranslated elements unmarked", () => {
+    const doc = stubDom("en");
+    const button = new FakeElement("BUTTON", { title: "Race it" }, [text("Race it")]);
+    const root = new FakeElement("BODY", {}, [button]);
+
+    speak(root as unknown as HTMLElement, "tr");
+
+    expect(doc.documentElement.lang).toBe("en");
+    expect(button.getAttribute("lang")).toBeNull();
+    expect(button.childNodes[0]!.nodeValue).toBe("Race it");
+  });
+
+  it("sets lang='tr' on elements whose text or attribute is translated, not on untranslated ones", () => {
+    stubDom("en");
+    const translatedText = new FakeElement("SPAN", {}, [text("Hello")]);
+    const translatedAttr = new FakeElement("INPUT", { placeholder: "Name" });
+    const untranslated = new FakeElement("A", { title: "GitHub" }, [text("GitHub")]);
+    const root = new FakeElement("DIV", {}, [translatedText, translatedAttr, untranslated]);
+    const trTable: Table = {
+      exact: new Map([["Hello", "Merhaba"], ["Name", "Ad"]]),
+      patterns: [],
+    };
+
+    localizeNode(root as unknown as Node, trTable, "tr");
+
+    expect(translatedText.childNodes[0]!.nodeValue).toBe("Merhaba");
+    expect(translatedText.getAttribute("lang")).toBe("tr");
+    expect(translatedAttr.getAttribute("placeholder")).toBe("Ad");
+    expect(translatedAttr.getAttribute("lang")).toBe("tr");
+    expect(untranslated.childNodes[0]!.nodeValue).toBe("GitHub");
+    expect(untranslated.getAttribute("lang")).toBeNull();
+    expect(root.getAttribute("lang")).toBeNull();
+  });
+
+  it("still sets documentElement.lang = 'de' for German without marking individual elements", () => {
+    const doc = stubDom("en");
+    const button = new FakeElement("BUTTON", {}, [text("Race it")]);
+    const root = new FakeElement("BODY", {}, [button]);
+
+    speak(root as unknown as HTMLElement, "de");
+
+    expect(doc.documentElement.lang).toBe("de");
+    expect(button.childNodes[0]!.nodeValue).toBe("Spielen");
+    expect(button.getAttribute("lang")).toBeNull();
+    expect(doc.title).toBe(GERMAN.title);
   });
 });

@@ -491,13 +491,16 @@ function applyPatterns(text: string, patterns: readonly Rule[]): string | null {
 
 const ATTRIBUTES = ["aria-label", "title", "placeholder"] as const;
 
-function localizeNode(node: Node, table: Table): void {
+export function localizeNode(node: Node, table: Table, lang?: Exclude<Lang, "en">): void {
   // translate="no" marks what is shown as written: a player's own name, for one.
   const host = node instanceof Element ? node : node.parentElement;
   if (host?.closest("[translate=no]")) return;
   if (node.nodeType === Node.TEXT_NODE) {
     const translated = translate(node.nodeValue ?? "", table);
-    if (translated !== null && translated !== node.nodeValue) node.nodeValue = translated;
+    if (translated !== null && translated !== node.nodeValue) {
+      node.nodeValue = translated;
+      if (lang === "tr") node.parentElement?.setAttribute("lang", "tr");
+    }
     return;
   }
   if (!(node instanceof Element)) return;
@@ -506,9 +509,12 @@ function localizeNode(node: Node, table: Table): void {
   for (const name of ATTRIBUTES) {
     const value = node.getAttribute(name);
     const translated = value === null ? null : translate(value, table);
-    if (translated !== null && translated !== value) node.setAttribute(name, translated);
+    if (translated !== null && translated !== value) {
+      node.setAttribute(name, translated);
+      if (lang === "tr") node.setAttribute("lang", "tr");
+    }
   }
-  Array.from(node.childNodes).forEach(child => localizeNode(child, table));
+  Array.from(node.childNodes).forEach(child => localizeNode(child, table, lang));
 }
 
 /**
@@ -518,14 +524,15 @@ function localizeNode(node: Node, table: Table): void {
  */
 export function speak(root: HTMLElement, lang: Exclude<Lang, "en">): MutationObserver {
   const table = TABLES[lang];
-  document.documentElement.lang = lang;
+  // Keep <html lang="en"> for Turkish until its table is filled, so Turkish casing rules do not turn English "i" into "İ".
+  document.documentElement.lang = lang === "tr" ? "en" : lang;
   if (table.title) document.title = table.title;
-  localizeNode(root, table);
+  localizeNode(root, table, lang);
   const observer = new MutationObserver(records => {
     for (const record of records) {
-      if (record.type === "characterData") localizeNode(record.target, table);
-      else if (record.type === "attributes") localizeNode(record.target, table);
-      else record.addedNodes.forEach(node => localizeNode(node, table));
+      if (record.type === "characterData") localizeNode(record.target, table, lang);
+      else if (record.type === "attributes") localizeNode(record.target, table, lang);
+      else record.addedNodes.forEach(node => localizeNode(node, table, lang));
     }
   });
   observer.observe(root, {
