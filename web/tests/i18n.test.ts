@@ -99,7 +99,7 @@ describe("translate, after review", () => {
       " to trace just one side, then refine inside ", "Outline editor",
       " with ", "Where to push", " hints.",
     ];
-    expect(card1.map(translate).join("")).toBe(
+    expect(card1.map(text => translate(text)).join("")).toBe(
       "Tippe auf Fokus oder zoome mit zwei Fingern auf die Last. Nutze Spiegeln"
       + ", um nur eine Seite zu zeichnen, und verfeinere die Form dann im Hülleneditor"
       + " mit Wo drücken? als Hinweis.",
@@ -110,7 +110,7 @@ describe("translate, after review", () => {
       "Outline editor → Paste",
       " and watch it race live.",
     ];
-    expect(card2.map(translate).join("")).toBe(
+    expect(card2.map(text => translate(text)).join("")).toBe(
       "Kopiere den Windkanal-Prompt in ChatGPT, Claude, Gemini oder ein beliebiges lokales Modell."
       + " Füge seine JSON-Hülle unter Hülleneditor → Einfügen ein und sieh zu, wie es live antritt.",
     );
